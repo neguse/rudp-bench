@@ -25,3 +25,6 @@
 [submodule "third_party/slikenet"]
 	path = third_party/slikenet
 	url = https://github.com/SLikeSoft/SLikeNet
+[submodule "third_party/weir"]
+	path = third_party/weir
+	url = https://github.com/neguse/weir
