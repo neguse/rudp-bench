@@ -31,6 +31,7 @@ TRANSPORTS = {
     "slikenet-timeout30": ("build-v2-slikenet/slikenet_timeout30_sut", 42928, {}),
     "weir": ("build-v2-weir/weir_sut", 42943, {}),
     "weir-slot": ("build-v2-weir/weir_slot_sut", 42944, {}),
+    "weir-budget": ("build-v2-weir/weir_budget_sut", 42945, {}),
     "websocket": ("build-v2-dotnet/WebSocketBench/WebSocketBench", 42933, {"sched_is_measurand": True}),
     "magiconion": ("build-v2-dotnet/MagicOnionBench/MagicOnionBench", 42931, {"sched_is_measurand": True}),
 }

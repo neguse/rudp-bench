@@ -93,6 +93,7 @@
 - `msquic-cancel-on-blocked` は、LT の datagram を `QUIC_SEND_FLAG_CANCEL_ON_BLOCKED` で送る msquic。既定では送れない datagram が上限なく溜まるが、LT は最新の値が届けばよいので、ゲームでは送れない古いものを捨てる使い方をする。
 - `quiche-drop-old-dgram` は、LT の datagram を送信待ちに足す前に、まだ送っていない datagram を `quiche_conn_dgram_purge_outgoing` で捨てる quiche。理由は `msquic-cancel-on-blocked` と同じ。
 - `weir-slot` は、LT に `weir_msg.slot` を指定して送る weir。同じ slot のメッセージは、まだ送っていなければ、次のメッセージで置き換わる。既定では slot を使わず、送れない LT は送信バッファがいっぱいになるまで溜まる。理由は `msquic-cancel-on-blocked` と同じ。
+- `weir-budget` は、LT を送る前に `weir_budget_get` で今送ってよい量を聞き、足りなければその LT を送らない weir。weir は送る量を自分では抑えず、アプリがこの量を守ることを前提にしている。LT は最新の値が届けばよいので、今送れない LT は飛ばす。MD はこの量に関係なく送る。
 - `gns-timeout30`・`slikenet-timeout30`・`yojimbo-timeout30`・`enet-timeout30`・`litenetlib-timeout30`・`msquic-timeout30` は、切断までの時間を既定(5〜16 秒)から 30 秒にしたもの。トンネルやエレベーター、Wi-Fi と携帯回線の切り替えで回線が十数秒切れても、接続を保ちたいゲームで使う。
 
 対象は 13(ENet、KCP、GNS、msquic、LiteNetLib、websocket、MagicOnion、yojimbo、SLikeNet、quiche、lsquic、自作の coop_rudp と weir)。

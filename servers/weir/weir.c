@@ -5,6 +5,11 @@
 //
 // WEIR_SLOT を定義すると、LT をすべて slot 1 で送る(ffi/weir.h の weir_msg の slot、docs/non-goals.md の最初の節)。
 // LT は最新の値が届けばよいので、まだ送っていない古い LT は新しい LT で置き換えてよい。
+//
+// WEIR_BUDGET を定義すると、LT を送る前に weir_budget_get で今送ってよい量を聞き、足りなければその LT を送らない(ffi/weir.h の weir_budget_get の説明、docs/non-goals.md の最初の節)。
+// weir は送る量を自分では抑えず、アプリがこの量を守ることを前提にしている。
+// LT は最新の値が届けばよいので、今送れない LT は溜めずに飛ばしてよい。
+// MD は必ず届ける通信なので、この量に関係なく送る。
 #include "bk_sut.h"
 
 #include "weir_rt.h"
@@ -19,18 +24,31 @@
 #define LANE_LT 0
 #define LANE_MD 1
 #define LANES 2
-#ifdef WEIR_SLOT
+#if defined(WEIR_SLOT)
 #define NAME "weir-slot"
 #define LT_SLOT 1
+#define LT_ASKS_BUDGET false
 #define LT_PRIMITIVE "WEIR_UNRELIABLE_SEQUENCED (lane 0, slot 1)"
 #define LT_TUNING                                                         \
   ",{\"knob\":\"max_slots\",\"value\":\"1 (every LT is sent with slot 1)\"," \
   "\"reason\":\"only the latest LT value matters, so a newer LT replaces "  \
   "one that has not left yet\","                                          \
   "\"upstream_ref\":\"ffi/weir.h, docs/non-goals.md\"}"
+#elif defined(WEIR_BUDGET)
+#define NAME "weir-budget"
+#define LT_SLOT 0
+#define LT_ASKS_BUDGET true
+#define LT_PRIMITIVE "WEIR_UNRELIABLE_SEQUENCED (lane 0)"
+#define LT_TUNING                                                           \
+  ",{\"knob\":\"weir_budget_get\",\"value\":\"asked before every LT; an "    \
+  "LT that the budget does not cover is not sent\","                         \
+  "\"reason\":\"only the latest LT value matters, so an LT that cannot go "  \
+  "now is skipped instead of queued\","                                      \
+  "\"upstream_ref\":\"ffi/weir.h, docs/non-goals.md\"}"
 #else
 #define NAME "weir"
 #define LT_SLOT 0
+#define LT_ASKS_BUDGET false
 #define LT_PRIMITIVE "WEIR_UNRELIABLE_SEQUENCED (lane 0)"
 #define LT_TUNING ""
 #endif
@@ -201,7 +219,15 @@ static int bench_send(void *t, int conn, bool must_deliver, const void *data,
       .mode = must_deliver ? WEIR_RELIABLE_ORDERED : WEIR_UNRELIABLE_SEQUENCED,
       .slot = must_deliver ? 0 : LT_SLOT,
   };
-  return weir_send(find_conn(t, conn), &msg, data, len) == WEIR_OK ? 0 : -1;
+  weir_conn *c = find_conn(t, conn);
+  if (LT_ASKS_BUDGET && !must_deliver) {
+    weir_budget budget;
+    weir_budget_get(c, weir_rt_now_us(), &msg, len, &budget);
+    if ((uint64_t)budget.safe_bytes + budget.probe_bytes < len) {
+      return -1;
+    }
+  }
+  return weir_send(c, &msg, data, len) == WEIR_OK ? 0 : -1;
 }
 
 static void drain(const bench_t *b, int conn) {
