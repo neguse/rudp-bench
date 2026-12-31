@@ -28,8 +28,20 @@ def hist_max_ns(h):
     return 0
 
 
-def egress_loss(e):
-    return (e or {}).get("loss_pct", 0) / 100.0
+def direction(t):
+    return "up" if t["direction"] == "client_to_server" else "down"
+
+
+def lt_delivery(t):
+    first_receives = t["observed_flows"]
+    later_updates = sum(t["update_gap_ns"]["bins"])
+    return (first_receives + later_updates) / t["expected_receives"]
+
+
+def lt_reference(raw_udp):
+    if raw_udp is None or raw_udp.get("verdict") != "VALID":
+        return None
+    return {direction(t): lt_delivery(t) for t in raw_udp["metrics"]["traffic"] if t["class"] == "loss_tolerant"}
 
 
 def classify(cfg):
@@ -49,14 +61,16 @@ def parse_dur(s):
     raise ValueError(s)
 
 
-def judge(result):
+def judge(result, raw_udp_lt):
     cfg = result["config"]
     kind = classify(cfg)
-    window_s = parse_dur(cfg["duration"]) if isinstance(cfg["duration"], str) else cfg["duration"] / S
     out = {"transport": result["transport"], "verdict": result.get("verdict"),
            "outcome": result.get("outcome"), "kind": kind, "fails": [], "dirs": {}}
     if result.get("verdict") != "VALID":
         out["fails"].append("INVALID: " + "; ".join(result.get("invalid_reasons") or []))
+        return out
+    if raw_udp_lt is None and kind != "congestion":
+        out["fails"].append("INVALID: raw_udp reference missing")
         return out
 
     # C1: 切断・異常終了なし
@@ -69,22 +83,19 @@ def judge(result):
             out["fails"].append(f"C1 peer_disconnects={stats['peer_disconnects']}")
 
     sched = cfg.get("netem_schedule") or []
-    x_s, p_bad = 0.0, 0.0
+    x_s = 0.0
     if sched:
         x_s = parse_dur(sched[1]["at"]) - parse_dur(sched[0]["at"])
-        p_bad = egress_loss(sched[0]["server_egress"])
 
     for t in (result.get("metrics") or {}).get("traffic", []):
-        d = "up" if t["direction"] == "client_to_server" else "down"
-        egress = cfg["netem"]["client_egress" if d == "up" else "server_egress"]
-        p = egress_loss(egress)
+        d = direction(t)
         r = out["dirs"].setdefault(d, {})
         if t["class"] == "loss_tolerant":
-            r["lt_delivery"] = t["delivery_ratio"]
+            r["lt_delivery"] = lt_delivery(t)
             r["lt_stale_p99_ms"] = t["staleness_ns"]["p99_ns"] / MS
             r["lt_stale_max_ms"] = hist_max_ns(t["staleness_ns"]) / MS
             if kind == "steady":
-                need = 0.9 * (1 - p)
+                need = 0.9 * raw_udp_lt[d]
                 if r["lt_delivery"] < need:
                     out["fails"].append(f"C3 {d} LT delivery {r['lt_delivery']:.3f}<{need:.3f}")
                 if r["lt_stale_p99_ms"] > 500:
@@ -93,8 +104,7 @@ def judge(result):
                 if r["lt_stale_p99_ms"] > 500:
                     out["fails"].append(f"C3 {d} LT staleness p99 {r['lt_stale_p99_ms']:.0f}ms>500")
             else:
-                expected = ((window_s - x_s) + x_s * (1 - p_bad)) / window_s
-                need = 0.9 * expected
+                need = 0.9 * raw_udp_lt[d]
                 if r["lt_delivery"] < need:
                     out["fails"].append(f"C4 {d} LT delivery {r['lt_delivery']:.3f}<{need:.3f}")
                 if r["lt_stale_max_ms"] > (x_s + 1) * 1000:
@@ -127,12 +137,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("session")
     args = ap.parse_args()
-    rows = {}
+    results = {}
     for path in sorted(glob.glob(os.path.join(args.session, "*", "*", "result.json"))):
         cond = path.split(os.sep)[-3]
         with open(path) as f:
-            j = judge(json.load(f))
-        rows.setdefault(cond, {})[j["transport"]] = j
+            result = json.load(f)
+        results.setdefault(cond, {})[result["transport"]] = result
+    rows = {}
+    for cond, by_transport in results.items():
+        raw_udp_lt = lt_reference(by_transport.get("raw_udp"))
+        rows[cond] = {t: judge(result, raw_udp_lt) for t, result in by_transport.items()}
     transports = sorted({t for r in rows.values() for t in r})
     with open(os.path.join(args.session, "judgement.json"), "w") as f:
         json.dump(rows, f, indent=2)
