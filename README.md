@@ -23,7 +23,7 @@
 ## 劣悪ベンチ
 
 少ない接続数で回線の悪さを振り、C1〜C5 の合否を見る。
-結果は `docs/measurements/` に日付ごとに置く。最新は [2026-11-07](docs/measurements/2026-11-07-badnet.md)。
+結果は `docs/measurements/` に日付ごとに置く。最新は [2027-01-01](docs/measurements/2027-01-01-badnet.md)。
 
 ### 負荷
 
